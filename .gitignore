@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+blockchain/node_modules/
+frontend/node_modules/
+
+# Hardhat build & cache
+blockchain/artifacts/
+blockchain/cache/
+blockchain/coverage/
+blockchain/typechain-types/
+
+# Frontend build
+frontend/dist/
+frontend/.vite/
+
+# Environment & OS
+.env
+.env.local
+.DS_Store
+*.log

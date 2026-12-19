@@ -1,0 +1,32 @@
+{
+  "name": "mining-pool-blockchain",
+  "version": "1.0.0",
+  "description": "Smart contracts (Solidity, O(1) Staking/Mining Pool, ERC-20, Withdrawal Pattern, Library & Tests)",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node",
+    "deploy:test": "hardhat run scripts/deploy.js",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-chai-matchers": "2.0.8",
+    "@nomicfoundation/hardhat-ethers": "3.0.8",
+    "@nomicfoundation/hardhat-ignition": "0.15.9",
+    "@nomicfoundation/hardhat-ignition-ethers": "0.15.9",
+    "@nomicfoundation/hardhat-network-helpers": "1.0.12",
+    "@nomicfoundation/hardhat-toolbox": "5.0.0",
+    "@nomicfoundation/hardhat-verify": "2.0.11",
+    "@typechain/ethers-v6": "0.5.1",
+    "@typechain/hardhat": "9.1.0",
+    "chai": "4.3.10",
+    "ethers": "6.13.4",
+    "hardhat": "2.22.15",
+    "hardhat-gas-reporter": "1.0.10",
+    "solidity-coverage": "0.8.13",
+    "typechain": "8.3.2"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.0.2"
+  }
+}
