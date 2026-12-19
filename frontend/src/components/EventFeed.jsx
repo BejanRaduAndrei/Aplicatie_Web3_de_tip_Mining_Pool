@@ -1,53 +1,46 @@
 import React from "react";
-import { Radio } from "lucide-react";
-
-const BADGE_CLASS = {
-  Staked: "ev-staked",
-  Unstaked: "ev-unstaked",
-  EarlyUnstake: "ev-early",
-  EthWithdrawn: "ev-withdrawn",
-  RewardClaimed: "ev-claimed",
-  Overclock: "ev-overclock",
-  Halving: "ev-halving",
-};
 
 export function EventFeed({ events }) {
   return (
-    <div className="panel-card">
-      <div className="panel-title-row">
-        <h2>
-          <Radio size={20} className="accent-amber" />
-          Flux Live Evenimente Blockchain (<code>contract.on</code>)
-        </h2>
-        <span className="live-indicator">
-          <span className="dot-live" /> Ascultare în timp real
+    <div className="module-bay">
+      <div className="module-header">
+        <div className="module-title">
+          <span className="module-code">MOD-04</span>
+          <span>Jurnal Serial Evenimente (Observer)</span>
+        </div>
+        <span className="module-spec" style={{ color: "var(--phosphor)" }}>
+          contract.on(*) LIVE
+          <span className="cursor-blink" />
         </span>
       </div>
 
-      {events.length === 0 ? (
-        <div className="empty-state">
-          Niciun eveniment emis încă în ultimele blocuri. Execută o tranzacție de Stake, Claim sau
-          Withdraw pentru a vedea evenimentele capturate live prin <code>ethers.js</code>!
-        </div>
-      ) : (
-        <div className="events-table">
-          {events.map((ev) => {
-            const shortMiner =
-              ev.miner === "Protocol"
-                ? "Protocol"
-                : `${ev.miner.slice(0, 6)}...${ev.miner.slice(-4)}`;
-            return (
-              <div key={ev.key} className="event-row">
-                <span className={`event-badge ${BADGE_CLASS[ev.type] || ""}`}>{ev.type}</span>
-                <span className="event-detail">{ev.detail}</span>
-                <span className="event-meta mono-text">
-                  {shortMiner} • Bloc #{ev.blockNumber}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <div className="module-body">
+        {events.length === 0 ? (
+          <div className="empty-bay">
+            [STREAM_WAITING] Ascultare activă pe canalul RPC. Semnează o tranzacție pentru a recepționa
+            evenimente în timp real.
+          </div>
+        ) : (
+          <div className="serial-console">
+            {events.map((ev) => {
+              const shortMiner =
+                ev.miner === "Protocol"
+                  ? "SYS.PROTOCOL"
+                  : `${ev.miner.slice(0, 6)}..${ev.miner.slice(-4)}`;
+              return (
+                <div key={ev.key} className="serial-line">
+                  <span className="serial-blk">
+                    BLK#{String(ev.blockNumber).padStart(5, "0")}
+                  </span>
+                  <span className={`serial-tag tag-${ev.type}`}>[{ev.type}]</span>
+                  <span className="serial-msg">{ev.detail}</span>
+                  <span className="serial-addr">{shortMiner}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

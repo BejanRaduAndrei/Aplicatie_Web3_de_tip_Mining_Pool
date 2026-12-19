@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, CheckCircle2, Loader2, Terminal } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useMiningPool } from "./hooks/useMiningPool";
 import { Header } from "./components/Header";
 import { PoolStats } from "./components/PoolStats";
@@ -40,12 +40,25 @@ export default function App() {
     withdrawPendingETH,
     claimMineRewards,
     upgradeOverclock,
+    requestTestEthFaucet,
     simulateTimeJump,
     refreshAll,
   } = useMiningPool();
 
   return (
-    <div className="app-shell">
+    <div className="console-frame">
+      <div className="spec-ribbon">
+        <span>
+          SYS.ARCH // <strong>SOLIDITY 0.8.24 + ETHERS.JS V6</strong>
+        </span>
+        <span>
+          COMPLEXITY // <strong>O(1) REWARD_PER_TOKEN_STORED</strong>
+        </span>
+        <span>
+          SECURITY // <strong>WITHDRAWAL_PATTERN + REENTRANCY_GUARD</strong>
+        </span>
+      </div>
+
       <Header
         account={account}
         chainId={chainId}
@@ -54,38 +67,49 @@ export default function App() {
         mineBalance={mineBalance}
         onConnect={connectWallet}
         onSwitchNetwork={switchToHardhatNetwork}
+        onFaucet={requestTestEthFaucet}
         onRefresh={refreshAll}
       />
 
       {!contractsReady && (
-        <div className="banner banner-info">
-          <Terminal size={18} />
-          <div>
-            <strong>Nodul local sau contractele nu au fost detectate încă pe 127.0.0.1:8545.</strong>{" "}
-            Pornește în terminal <code>cd blockchain && npx hardhat node</code> și în alt terminal{" "}
-            <code>npm run deploy:local</code>.
+        <div className="diag-strip diag-info">
+          <div className="diag-strip-left">
+            <span className="diag-tag">RPC_OFFLINE</span>
+            <span>
+              Nodul local <code>127.0.0.1:8545</code> sau contractele nu răspund. Rulează{" "}
+              <code>cd blockchain && npx hardhat node</code> și <code>npm run deploy:local</code>.
+            </span>
           </div>
         </div>
       )}
 
       {txPending && txStatus && (
-        <div className="banner banner-pending">
-          <Loader2 size={18} className="spin" />
-          <span>{txStatus}</span>
+        <div className="diag-strip diag-pending">
+          <div className="diag-strip-left">
+            <Loader2 size={15} className="spin" />
+            <span className="diag-tag">TX_FLIGHT</span>
+            <span>{txStatus}</span>
+          </div>
         </div>
       )}
 
       {errorMsg && (
-        <div className="banner banner-error" onClick={clearAlerts}>
-          <AlertCircle size={18} />
-          <span>{errorMsg}</span>
+        <div className="diag-strip diag-error" onClick={clearAlerts}>
+          <div className="diag-strip-left">
+            <span className="diag-tag">REVERT_TRAP</span>
+            <span>{errorMsg}</span>
+          </div>
+          <span className="module-spec">[DISMISS ×]</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="banner banner-success" onClick={clearAlerts}>
-          <CheckCircle2 size={18} />
-          <span>{successMsg}</span>
+        <div className="diag-strip diag-ok" onClick={clearAlerts}>
+          <div className="diag-strip-left">
+            <span className="diag-tag">CONFIRMED</span>
+            <span>{successMsg}</span>
+          </div>
+          <span className="module-spec">[DISMISS ×]</span>
         </div>
       )}
 
@@ -95,7 +119,7 @@ export default function App() {
         onSimulateTime={simulateTimeJump}
       />
 
-      <main className="dashboard-grid">
+      <main className="control-deck">
         <StakePanel
           account={account}
           tiers={tiers}
@@ -120,7 +144,7 @@ export default function App() {
         />
       </main>
 
-      <section className="bottom-grid">
+      <section className="lower-deck">
         <PositionsList
           account={account}
           positions={positions}
@@ -132,13 +156,10 @@ export default function App() {
         <EventFeed events={events} />
       </section>
 
-      <footer className="app-footer">
-        <span>
-          MiningPool: <code>{addresses?.MiningPool}</code>
-        </span>
-        <span>
-          MineToken (ERC-20): <code>{addresses?.MineToken}</code>
-        </span>
+      <footer className="chassis-footer">
+        <span>MINING_POOL: {addresses?.MiningPool}</span>
+        <span>MINE_ERC20: {addresses?.MineToken}</span>
+        <span>ETH_USD_ORACLE: {addresses?.EthUsdOracle || "ON_CHAIN"}</span>
       </footer>
     </div>
   );

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ethers } from "ethers";
-import { ShieldCheck, Coins, ArrowDownToLine, Flame, Fuel } from "lucide-react";
+import { ArrowDownToLine, Flame, Coins } from "lucide-react";
 
 export function WithdrawalBox({
   account,
@@ -15,7 +15,7 @@ export function WithdrawalBox({
   onClaimRewards,
   onUpgradeOverclock,
 }) {
-  const [gasHint, setGasHint] = useState("");
+  const [gasTelemetry, setGasTelemetry] = useState("");
 
   const pendingEth = minerSummary?.pendingETH || 0n;
   const currentLvl = minerSummary?.overclockLevel || 0;
@@ -23,104 +23,140 @@ export function WithdrawalBox({
   const nextCost = nextLvl ? overclockCosts[nextLvl] || 0n : 0n;
   const nextBonusPct = nextLvl ? Number(overclockBonuses[nextLvl] || 0n) / 100 : 20;
 
+  const formattedEarned = Number(ethers.formatEther(liveEarnedWei)).toFixed(4);
+  const [earnedWhole, earnedDec] = formattedEarned.split(".");
+
   const previewGas = async (method, label) => {
     const est = await onEstimateActionGas(method);
     if (est) {
-      setGasHint(`${label}: ~${est.gasUnits} unități gas (~${Number(est.costEth).toFixed(6)} ETH)`);
+      setGasTelemetry(
+        `EST_GAS [${label}]: ${Number(est.gasUnits).toLocaleString()} units (~${Number(est.costEth).toFixed(6)} ETH)`
+      );
     } else {
-      setGasHint("");
+      setGasTelemetry("");
     }
   };
 
   return (
-    <div className="panel-card">
-      <div className="panel-title-row">
-        <h2>
-          <ShieldCheck size={20} className="accent-emerald" />
-          Withdrawal Pattern & Recompense ERC-20
-        </h2>
-        <span className="pill-subtle">Pull-over-Push</span>
+    <div className="module-bay">
+      <div className="module-header">
+        <div className="module-title">
+          <span className="module-code">MOD-02</span>
+          <span>Seif Extracție & Overclock</span>
+        </div>
+        <span className="module-spec">PATTERN: PULL_OVER_PUSH</span>
       </div>
 
-      <div className="withdrawal-grid">
-        {/* Card 1: Recompense MINE live */}
-        <div className="sub-card reward-highlight">
-          <div className="sub-label">Recompense Minate (O(1) Live)</div>
-          <div className="big-mono accent-amber">
-            {Number(ethers.formatEther(liveEarnedWei)).toFixed(4)} <small>MINE</small>
+      <div className="module-body">
+        {/* 1. Recompense ERC-20 MINE */}
+        <div className="accumulator-display">
+          <div className="acc-top">
+            <span>UNCLAIMED YIELD // ERC-20 MINE</span>
+            <span style={{ color: liveEarnedWei > 0n ? "var(--phosphor)" : "var(--ink-dim)" }}>
+              {liveEarnedWei > 0n ? "● ACCUMULATING O(1)" : "○ IDLE"}
+            </span>
           </div>
-          <p className="sub-desc">
-            Tokeni ERC-20 acumulați fără bucle peste participanți. La apăsarea butonului se execută{" "}
-            <code>claimRewards()</code>.
-          </p>
+          <div className="acc-digits">
+            <span>{earnedWhole}</span>
+            <span className="decimals">.{earnedDec}</span>
+            <span className="unit">MINE</span>
+          </div>
           <button
-            className="btn btn-amber btn-block"
+            className="hw-btn hw-btn-amber hw-btn-full"
             disabled={txPending || !account || liveEarnedWei === 0n}
-            onMouseEnter={() => previewGas("claimRewards", "Claim MINE")}
+            onMouseEnter={() => previewGas("claimRewards", "claimRewards()")}
             onClick={onClaimRewards}
           >
-            <Coins size={16} />
-            Revendică MINE în Portofel
+            <Coins size={15} />
+            EXTRACT YIELD // claimRewards()
           </button>
         </div>
 
-        {/* Card 2: Withdrawal Pattern ETH */}
-        <div className="sub-card">
-          <div className="sub-label">Balanță ETH Pregătită (Withdrawal Pattern)</div>
-          <div className="big-mono accent-cyan">
-            {Number(ethers.formatEther(pendingEth)).toFixed(4)} <small>ETH</small>
+        {/* 2. Withdrawal Pattern ETH Buffer */}
+        <div className="pipeline-box">
+          <div className="pipeline-schematic">
+            <span>1. ACTIVE_RIG</span>
+            <span>──unstake()──►</span>
+            <span className={`pipeline-step ${pendingEth > 0n ? "lit" : ""}`}>
+              2. ESCROW_BUFFER
+            </span>
+            <span>──withdrawETH()──►</span>
+            <span>3. WALLET</span>
           </div>
-          <p className="sub-desc">
-            La <code>unstake()</code>, ETH-ul este creditat în <code>pendingEthWithdrawals</code>.
-            Trage-l în siguranță prin <code>withdrawETH()</code>.
-          </p>
+
+          <div className="escrow-readout">
+            <span className="module-spec">PENDING_ETH_WITHDRAWAL:</span>
+            <span className={`escrow-amount ${pendingEth > 0n ? "ready" : ""}`}>
+              {Number(ethers.formatEther(pendingEth)).toFixed(4)}{" "}
+              <small style={{ fontSize: "0.8rem", color: "var(--ink-mid)" }}>ETH</small>
+            </span>
+          </div>
+
           <button
-            className="btn btn-cyan btn-block"
+            className="hw-btn hw-btn-phosphor hw-btn-full"
             disabled={txPending || !account || pendingEth === 0n}
-            onMouseEnter={() => previewGas("withdrawETH", "Withdraw ETH")}
+            onMouseEnter={() => previewGas("withdrawETH", "withdrawETH()")}
             onClick={onWithdrawETH}
           >
-            <ArrowDownToLine size={16} />
-            Retrage ETH Disponibil (Pull)
+            <ArrowDownToLine size={15} />
+            PULL ETH TO WALLET // withdrawETH()
           </button>
         </div>
-      </div>
 
-      {/* Card 3: Overclock Boost (ERC-20 Approve + Burn) */}
-      <div className="overclock-strip">
-        <div>
-          <div className="overclock-title">
-            <Flame size={16} className="accent-purple" />
-            Overclock Cont Miner: <strong>Nivel {currentLvl}/3</strong> (+
-            {(minerSummary?.overclockBps || 0) / 100}% Hashrate Global)
+        {/* 3. Overclock Token-Burn Module */}
+        <div className="overclock-bay">
+          <div className="oc-top">
+            <span className="oc-title">
+              <Flame
+                size={13}
+                style={{ verticalAlign: "text-bottom", marginRight: 6, color: "var(--amber-hot)" }}
+              />
+              CORE OVERCLOCK // LVL {currentLvl}/3 (+{(minerSummary?.overclockBps || 0) / 100}%)
+            </span>
+            <span className="module-spec">ERC-20 APPROVE + BURN</span>
           </div>
-          <div className="overclock-desc">
-            {nextLvl
-              ? `Arde ${Number(ethers.formatEther(nextCost)).toFixed(0)} MINE (Approve + Burn) pentru upgrade permanent la +${nextBonusPct}% pe toate rig-urile tale.`
-              : "Nivelul maxim de Overclock (+20% Hashrate) este activ pe contul tău!"}
+
+          <div className="oc-stages">
+            {[
+              { lvl: 1, label: "LVL 1 // +5%" },
+              { lvl: 2, label: "LVL 2 // +10%" },
+              { lvl: 3, label: "LVL 3 // +20%" },
+            ].map((st) => (
+              <div key={st.lvl} className={`oc-stage ${currentLvl >= st.lvl ? "active" : ""}`}>
+                {st.label}
+              </div>
+            ))}
+          </div>
+
+          <div className="oc-footer">
+            <span>
+              {nextLvl
+                ? `Cost upgrade: ${Number(ethers.formatEther(nextCost)).toFixed(0)} MINE (ars permanent)`
+                : "Tensiune maximă activă pe toate rig-urile contului."}
+            </span>
+            {nextLvl && (
+              <button
+                className="hw-btn hw-btn-sm"
+                disabled={txPending || !account || mineBalance < nextCost}
+                onClick={onUpgradeOverclock}
+                title={
+                  mineBalance < nextCost
+                    ? `Necesită ${ethers.formatEther(nextCost)} MINE în portofel`
+                    : "Aprobă și arde MINE pentru Overclock"
+                }
+              >
+                BURN {Number(ethers.formatEther(nextCost)).toFixed(0)} MINE → +{nextBonusPct}%
+              </button>
+            )}
           </div>
         </div>
-        {nextLvl && (
-          <button
-            className="btn btn-purple"
-            disabled={txPending || !account || mineBalance < nextCost}
-            onClick={onUpgradeOverclock}
-            title={
-              mineBalance < nextCost
-                ? `Ai nevoie de ${ethers.formatEther(nextCost)} MINE în portofel`
-                : "Executare approve + burnForBoost"
-            }
-          >
-            Upgrade (+{nextBonusPct}%) • {Number(ethers.formatEther(nextCost)).toFixed(0)} MINE
-          </button>
+
+        {gasTelemetry && (
+          <div className="module-spec" style={{ color: "var(--amber-hot)" }}>
+            {gasTelemetry}
+          </div>
         )}
       </div>
-
-      {gasHint && (
-        <div className="gas-hint-footer">
-          <Fuel size={13} /> {gasHint}
-        </div>
-      )}
     </div>
   );
 }

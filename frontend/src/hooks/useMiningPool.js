@@ -8,6 +8,13 @@ import { parseWeb3Error } from "../utils/ethErrors";
 const LOCAL_RPC_URL = "http://127.0.0.1:8545";
 const HARDHAT_CHAIN_ID = 31337;
 
+// Provider persistent cu staticNetwork (fără latența de 20s din cache-ul BlockTracker al MetaMask!)
+const hardhatStaticNet = ethers.Network.from(HARDHAT_CHAIN_ID);
+const fastLocalProvider = new ethers.JsonRpcProvider(LOCAL_RPC_URL, hardhatStaticNet, {
+  staticNetwork: hardhatStaticNet,
+  pollingInterval: 1000,
+});
+
 const poolInterface = new ethers.Interface(MiningPoolABI);
 const tokenInterface = new ethers.Interface(MineTokenABI);
 
@@ -42,18 +49,18 @@ export function useMiningPool() {
     contractAddresses[activeChainKey] || contractAddresses[String(HARDHAT_CHAIN_ID)] || null;
 
   /**
-   * Returnează un provider de citire (MetaMask dacă e pe rețeaua potrivită, altfel nodul local Hardhat).
+   * Returnează provider-ul de citire: pe Hardhat 31337 citește direct din RPC-ul local
+   * (actualizare în <30ms, ocolind cache-ul de ~20 secunde din MetaMask BlockTracker).
    */
   const getReadProvider = useCallback(async () => {
-    if (window.ethereum) {
-      const browserProvider = new ethers.BrowserProvider(window.ethereum);
-      const net = await browserProvider.getNetwork();
-      if (contractAddresses[String(Number(net.chainId))]) {
-        return browserProvider;
-      }
+    if (!chainId || chainId === HARDHAT_CHAIN_ID) {
+      return fastLocalProvider;
     }
-    return new ethers.JsonRpcProvider(LOCAL_RPC_URL);
-  }, []);
+    if (window.ethereum && contractAddresses[String(chainId)]) {
+      return new ethers.BrowserProvider(window.ethereum);
+    }
+    return fastLocalProvider;
+  }, [chainId]);
 
   /**
    * Încarcă evenimentele recente + starea completă a pool-ului și a minerului conectat.
@@ -72,7 +79,7 @@ export function useMiningPool() {
       const pool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, provider);
       const token = new ethers.Contract(addresses.MineToken, MineTokenABI, provider);
 
-      const [latestBlock, summary, allTiers, c1, c2, c3] = await Promise.all([
+      let [latestBlock, summary, allTiers, c1, c2, c3] = await Promise.all([
         provider.getBlock("latest"),
         pool.getPoolSummary(),
         pool.getAllTiers(),
@@ -80,6 +87,16 @@ export function useMiningPool() {
         pool.overclockCostMine(2),
         pool.overclockCostMine(3),
       ]);
+
+      // Auto-heal pentru MetaMask BlockTracker cache după repornirea nodului local Hardhat (evită "Received invalid block tag N")
+      if (latestBlock && latestBlock.number < 64) {
+        try {
+          await fastLocalProvider.send("hardhat_mine", ["0x40"]);
+          latestBlock = await provider.getBlock("latest");
+        } catch (_) {
+          // ignoră dacă nu este Hardhat Network
+        }
+      }
 
       if (latestBlock) {
         setChainTimestamp(Number(latestBlock.timestamp));
@@ -155,7 +172,7 @@ export function useMiningPool() {
       }
 
       // Încarcă ultimele evenimente din blockchain (istoric recent)
-      const fromBlock = latestBlock ? Math.max(0, latestBlock.number - 200) : 0;
+      const fromBlock = latestBlock ? Math.max(0, latestBlock.number - 1000) : 0;
       const [stakedLogs, unstakedLogs, withdrawnLogs, claimedLogs, overclockLogs, halvingLogs] =
         await Promise.all([
           pool.queryFilter(pool.filters.Staked(), fromBlock),
@@ -287,18 +304,17 @@ export function useMiningPool() {
    */
   const estimateStakeGas = useCallback(
     async (ethAmountStr, tierId) => {
-      if (!account || !window.ethereum || !addresses?.MiningPool) return null;
+      if (!account || !addresses?.MiningPool) return null;
       const num = Number(ethAmountStr);
       if (!ethAmountStr || Number.isNaN(num) || num < 0.001) return null;
 
       try {
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        const signer = await provider.getSigner();
-        const pool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, signer);
+        const provider = await getReadProvider();
+        const pool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, provider);
         const value = ethers.parseEther(ethAmountStr);
 
         const [gasUnits, feeData] = await Promise.all([
-          pool.stake.estimateGas(tierId, { value }),
+          pool.stake.estimateGas(tierId, { value, from: account }),
           provider.getFeeData(),
         ]);
 
@@ -317,7 +333,7 @@ export function useMiningPool() {
         };
       }
     },
-    [account, addresses]
+    [account, addresses, getReadProvider]
   );
 
   /**
@@ -325,14 +341,13 @@ export function useMiningPool() {
    */
   const estimateContractActionGas = useCallback(
     async (methodName, args = []) => {
-      if (!account || !window.ethereum || !addresses?.MiningPool) return null;
+      if (!account || !addresses?.MiningPool) return null;
       try {
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        const signer = await provider.getSigner();
-        const pool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, signer);
+        const provider = await getReadProvider();
+        const pool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, provider);
 
         const [gasUnits, feeData] = await Promise.all([
-          pool[methodName].estimateGas(...args),
+          pool[methodName].estimateGas(...args, { from: account }),
           provider.getFeeData(),
         ]);
         const pricePerGas = feeData.maxFeePerGas || feeData.gasPrice || ethers.parseUnits("2", "gwei");
@@ -344,7 +359,7 @@ export function useMiningPool() {
         return null;
       }
     },
-    [account, addresses]
+    [account, addresses, getReadProvider]
   );
 
   /**
@@ -371,10 +386,13 @@ export function useMiningPool() {
         }
 
         const signer = await provider.getSigner();
+        const readProv = await getReadProvider();
         const pool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, signer);
         const token = new ethers.Contract(addresses.MineToken, MineTokenABI, signer);
+        const readPool = new ethers.Contract(addresses.MiningPool, MiningPoolABI, readProv);
+        const readToken = new ethers.Contract(addresses.MineToken, MineTokenABI, readProv);
 
-        const tx = await txBuilder({ pool, token, signer, provider });
+        const tx = await txBuilder({ pool, token, readPool, readToken, signer, provider });
         setTxStatus(`${label} — Tranzacție trimisă (${tx.hash.slice(0, 10)}...), se așteaptă minarea...`);
 
         const receipt = await tx.wait();
@@ -384,6 +402,35 @@ export function useMiningPool() {
         await refreshAll();
         return true;
       } catch (err) {
+        const msg = String(err?.message || err?.info?.error?.message || "");
+        const blockTagMatch = msg.match(/Received invalid block tag (\d+)\. Latest block number is (\d+)/i);
+        if (blockTagMatch) {
+          try {
+            const needed = Math.max(5, Number(blockTagMatch[1]) - Number(blockTagMatch[2]) + 5);
+            const rpc = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
+            await rpc.send("hardhat_mine", ["0x" + needed.toString(16)]);
+            setErrorMsg(
+              `Am sincronizat automat înălțimea blocului Hardhat cu cache-ul MetaMask (bloc #${Number(blockTagMatch[1]) + 5}). Apasă încă o dată pentru confirmare!`
+            );
+            return false;
+          } catch (_) {
+            // fallback
+          }
+        }
+        const nonceMatch = msg.match(/Expected nonce to be (\d+) but got (\d+)/i);
+        if (nonceMatch && account) {
+          try {
+            const targetNonce = Number(nonceMatch[2]);
+            const rpc = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
+            await rpc.send("hardhat_setNonce", [account, "0x" + targetNonce.toString(16)]);
+            setErrorMsg(
+              `Am sincronizat automat Nonce-ul contului pe nodul Hardhat la #${targetNonce}! Apasă încă o dată pe buton și tranzacția va trece direct.`
+            );
+            return false;
+          } catch (_) {
+            // fallback la mesajul standard
+          }
+        }
         setErrorMsg(parseWeb3Error(err, [poolInterface, tokenInterface]));
         return false;
       } finally {
@@ -398,45 +445,45 @@ export function useMiningPool() {
   const stakeETH = useCallback(
     async (ethAmountStr, tierId, customGasLimit = null) => {
       const value = ethers.parseEther(ethAmountStr);
-      return executeTx("Depunere ETH în Mining Pool", async ({ pool }) => {
+      return executeTx("Depunere ETH în Mining Pool", async ({ pool, readPool }) => {
         let gasLimit;
         if (customGasLimit && /^\d+$/.test(String(customGasLimit)) && BigInt(customGasLimit) > 0n) {
           gasLimit = BigInt(customGasLimit);
         } else {
-          const gasEstimate = await pool.stake.estimateGas(tierId, { value });
+          const gasEstimate = await readPool.stake.estimateGas(tierId, { value, from: account });
           gasLimit = (gasEstimate * 120n) / 100n;
         }
         return pool.stake(tierId, { value, gasLimit });
       });
     },
-    [executeTx]
+    [account, executeTx]
   );
 
   const unstakePosition = useCallback(
     async (positionId, early = false) => {
       const fn = early ? "earlyUnstake" : "unstake";
       const label = early ? `Deblocare anticipată Rig #${positionId}` : `Deblocare Rig #${positionId}`;
-      return executeTx(label, async ({ pool }) => {
-        const gasEstimate = await pool[fn].estimateGas(positionId);
+      return executeTx(label, async ({ pool, readPool }) => {
+        const gasEstimate = await readPool[fn].estimateGas(positionId, { from: account });
         return pool[fn](positionId, { gasLimit: (gasEstimate * 120n) / 100n });
       });
     },
-    [executeTx]
+    [account, executeTx]
   );
 
   const withdrawPendingETH = useCallback(async () => {
-    return executeTx("Retragere ETH (Withdrawal Pattern)", async ({ pool }) => {
-      const gasEstimate = await pool.withdrawETH.estimateGas();
+    return executeTx("Retragere ETH (Withdrawal Pattern)", async ({ pool, readPool }) => {
+      const gasEstimate = await readPool.withdrawETH.estimateGas({ from: account });
       return pool.withdrawETH({ gasLimit: (gasEstimate * 120n) / 100n });
     });
-  }, [executeTx]);
+  }, [account, executeTx]);
 
   const claimMineRewards = useCallback(async () => {
-    return executeTx("Revendicare Recompense MINE", async ({ pool }) => {
-      const gasEstimate = await pool.claimRewards.estimateGas();
+    return executeTx("Revendicare Recompense MINE", async ({ pool, readPool }) => {
+      const gasEstimate = await readPool.claimRewards.estimateGas({ from: account });
       return pool.claimRewards({ gasLimit: (gasEstimate * 120n) / 100n });
     });
-  }, [executeTx]);
+  }, [account, executeTx]);
 
   const upgradeOverclock = useCallback(async () => {
     if (!minerSummary) return false;
@@ -446,19 +493,50 @@ export function useMiningPool() {
     if (mineAllowance < cost) {
       const approved = await executeTx(
         `Aprobare ${ethers.formatEther(cost)} MINE pentru Overclock`,
-        async ({ token }) => {
-          const gasEst = await token.approve.estimateGas(addresses.MiningPool, cost);
+        async ({ token, readToken }) => {
+          const gasEst = await readToken.approve.estimateGas(addresses.MiningPool, cost, {
+            from: account,
+          });
           return token.approve(addresses.MiningPool, cost, { gasLimit: (gasEst * 120n) / 100n });
         }
       );
       if (!approved) return false;
     }
 
-    return executeTx(`Upgrade Overclock la Nivel ${nextLvl}`, async ({ pool }) => {
-      const gasEst = await pool.upgradeOverclock.estimateGas();
+    return executeTx(`Upgrade Overclock la Nivel ${nextLvl}`, async ({ pool, readPool }) => {
+      const gasEst = await readPool.upgradeOverclock.estimateGas({ from: account });
       return pool.upgradeOverclock({ gasLimit: (gasEst * 120n) / 100n });
     });
-  }, [minerSummary, overclockCosts, mineAllowance, addresses, executeTx]);
+  }, [account, minerSummary, overclockCosts, mineAllowance, addresses, executeTx]);
+
+  /**
+   * Faucet local (exclusiv pentru Hardhat / Anvil Chain ID 31337):
+   * alimentează instant contul MetaMask conectat cu 100 ETH de test din contul #0 Hardhat.
+   */
+  const requestTestEthFaucet = useCallback(async () => {
+    if (!account) {
+      setErrorMsg("Conectează mai întâi portofelul MetaMask.");
+      return;
+    }
+    setErrorMsg("");
+    setSuccessMsg("");
+    try {
+      const rpc = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
+      const faucetWallet = new ethers.Wallet(
+        "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+        rpc
+      );
+      const tx = await faucetWallet.sendTransaction({
+        to: account,
+        value: ethers.parseEther("100"),
+      });
+      await tx.wait();
+      setSuccessMsg("Faucet Local: +100 ETH de test au fost trimiși în contul tău MetaMask!");
+      await refreshAll();
+    } catch (err) {
+      setErrorMsg("Faucet-ul local este disponibil doar când nodul Hardhat rulează pe 127.0.0.1:8545.");
+    }
+  }, [account, refreshAll]);
 
   /**
    * Utilitar de prezentare (exclusiv pe nodul local Hardhat 31337):
@@ -469,11 +547,10 @@ export function useMiningPool() {
       setErrorMsg("");
       setSuccessMsg("");
       try {
-        const rpc = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
-        await rpc.send("evm_increaseTime", [secondsToAdvance]);
-        await rpc.send("evm_mine", []);
-        setSuccessMsg(`Simulator Hardhat: timpul blockchain a avansat cu ${label}!`);
+        await fastLocalProvider.send("evm_increaseTime", [secondsToAdvance]);
+        await fastLocalProvider.send("evm_mine", []);
         await refreshAll();
+        setSuccessMsg(`EVM CLOCK OVERRIDE: timpul blockchain a avansat instant cu ${label}!`);
       } catch (err) {
         setErrorMsg("Simulatorul de timp este disponibil doar când rulează `npx hardhat node` pe portul 8545.");
       }
@@ -614,6 +691,7 @@ export function useMiningPool() {
     withdrawPendingETH,
     claimMineRewards,
     upgradeOverclock,
+    requestTestEthFaucet,
     simulateTimeJump,
     refreshAll,
   };

@@ -67,6 +67,11 @@ export function parseWeb3Error(err, interfaces = []) {
     return "Fonduri ETH insuficiente în portofel pentru suma tranzacției și taxa de gas.";
   }
 
+  // 2.5. Desincronizare Nonce în MetaMask după repornirea unui nod local (Anvil / Hardhat 31337)
+  if (String(err.message || "").toLowerCase().includes("nonce too high")) {
+    return "Nonce desincronizat în MetaMask (ai mai folosit acest cont pe o sesiune locală anterioară). Rezolvare în 5 secunde: MetaMask → Settings → Advanced → Clear activity tab data.";
+  }
+
   // 3. Încearcă decodarea Custom Errors din ABI-urile MiningPool și MineToken
   const rawData = extractErrorData(err);
   if (rawData) {
